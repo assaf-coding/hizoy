@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hizoy - Weather Forecast</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; background: #1a1a2e; color: #eee; height: 100vh; overflow: hidden; display: flex; }
+
+  #map { flex: 1; height: 100vh; z-index: 1; }
+
+  /* Toggle button */
+  #panel-toggle {
+    position: fixed; top: 50%; right: 0; transform: translateY(-50%);
+    z-index: 1000; background: #16213e; color: #fff; border: none;
+    padding: 12px 6px; cursor: pointer; border-radius: 8px 0 0 8px;
+    font-size: 18px; transition: right 0.3s;
+  }
+  #panel-toggle.open { right: 340px; }
+
+  /* Side panel */
+  #side-panel {
+    position: fixed; top: 0; right: -340px; width: 340px; height: 100vh;
+    background: #16213e; z-index: 999; overflow-y: auto;
+    transition: right 0.3s; box-shadow: -4px 0 20px rgba(0,0,0,0.5);
+    display: flex; flex-direction: column;
+  }
+  #side-panel.open { right: 0; }
+
+  .panel-header {
+    background: #0f3460; padding: 16px; font-size: 18px; font-weight: bold;
+    letter-spacing: 1px; color: #e94560; text-align: center;
+    border-bottom: 1px solid #e94560;
+  }
+
+  .section { border-bottom: 1px solid #2a2a4a; }
+  .section-title {
+    padding: 12px 16px; font-size: 13px; font-weight: bold;
+    color: #a0a0c0; text-transform: uppercase; letter-spacing: 1px;
+    cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+    background: #1a1a3e;
+  }
+  .section-title:hover { background: #222255; }
+  .section-content { padding: 8px; display: none; }
+  .section-content.open { display: block; }
+
+  /* Layer buttons */
+  .layer-btn {
+    display: block; width: 100%; text-align: left; padding: 8px 12px;
+    margin: 2px 0; background: #1e1e3e; border: 1px solid #2a2a5a;
+    color: #ccc; border-radius: 6px; cursor: pointer; font-size: 13px;
+    transition: all 0.2s;
+  }
+  .layer-btn:hover { background: #2a2a5a; color: #fff; }
+  .layer-btn.active { background: #e94560; border-color: #e94560; color: #fff; }
+
+  /* Sub-selectors (model params) */
+  .sub-selectors { padding: 6px 8px; }
+  .sub-row { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+  .sub-btn {
+    padding: 4px 8px; font-size: 11px; background: #1e1e3e;
+    border: 1px solid #2a2a5a; color: #aaa; border-radius: 4px;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .sub-btn:hover { background: #2a2a5a; color: #fff; }
+  .sub-btn.active { background: #0f3460; border-color: #4a90d9; color: #fff; }
+
+  /* Image viewer */
+  #viewer {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    z-index: 500; background: rgba(0,0,0,0.85);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+  }
+  #viewer.visible { display: flex; }
+  #viewer-img { max-width: 90vw; max-height: 80vh; border-radius: 8px; border: 2px solid #e94560; }
+  #viewer-controls {
+    display: flex; gap: 12px; margin-top: 12px; align-items: center;
+  }
+  .ctrl-btn {
+    padding: 8px 18px; background: #0f3460; color: #fff; border: none;
+    border-radius: 6px; cursor: pointer; font-size: 14px;
+  }
+  .ctrl-btn:hover { background: #e94560; }
+  #viewer-label { color: #aaa; font-size: 13px; min-width: 120px; text-align: center; }
+  #close-viewer {
+    position: absolute; top: 16px; right: 24px; font-size: 28px;
+    cursor: pointer; color: #fff; background: none; border: none;
+  }
+  #viewer-title { color: #fff; font-size: 16px; margin-bottom: 8px; font-weight: bold; }
+
+  .overlay-toggle {
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    margin: 2px 0; background: #1e1e3e; border: 1px solid #2a2a5a;
+    border-radius: 6px; font-size: 13px; color: #ccc; cursor: pointer;
+  }
+  .overlay-toggle input { cursor: pointer; }
+  .overlay-toggle:hover { background: #2a2a5a; }
+
+  #loading-bar {
+    position: fixed; bottom: 0; left: 0; width: 100%; height: 3px;
+    background: #e94560; z-index: 9999; display: none;
+    animation: loadpulse 1s infinite;
+  }
+  @keyframes loadpulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .timestamp { font-size: 11px; color: #666; padding: 4px 12px 8px; }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+<div id="loading-bar"></div>
+
+<button id="panel-toggle" onclick="togglePanel()">&#9776;</button>
+
+<div id="side-panel">
+  <div class="panel-header">&#9928; HIZOY</div>
+
+  <!-- RADAR -->
+  <div class="section">
+    <div class="section-title" onclick="toggleSection('radar')">
+      &#127783; Radar &amp; Lightning <span>&#9660;</span>
+    </div>
+    <div class="section-content open" id="sec-radar">
+      <button class="layer-btn active" onclick="showRadar()">Rain Radar (RainViewer)</button>
+      <button class="layer-btn" onclick="showLightning()">Lightning (Blitzortung)</button>
+      <button class="layer-btn" onclick="showBoth()">Radar + Lightning</button>
+    </div>
+  </div>
+
+  <!-- SATELLITES -->
+  <div class="section">
+    <div class="section-title" onclick="toggleSection('sat')">
+      &#128752; Satellites <span>&#9660;</span>
+    </div>
+    <div class="section-content" id="sec-sat">
+      <button class="layer-btn" onclick="openSat('flc')">FLC – Fog &amp; Low Clouds</button>
+      <button class="layer-btn" onclick="openSat('hrv')">HRV – Visible Light</button>
+      <button class="layer-btn" onclick="openSat('ir')">IR – Infrared</button>
+      <button class="layer-btn" onclick="openSat('dust')">Dust RGB</button>
+    </div>
+  </div>
+
+  <!-- GFS MODEL -->
+  <div class="section">
+    <div class="section-title" onclick="toggleSection('gfs')">
+      &#127756; GFS Model <span>&#9660;</span>
+    </div>
+    <div class="section-content" id="sec-gfs">
+      <div class="sub-selectors">
+        <div style="font-size:11px;color:#888;margin-bottom:4px;">Parameter</div>
+        <div class="sub-row" id="gfs-param-row">
+          <button class="sub-btn active" onclick="setGfsParam('mslp','SLP')">SLP</button>
+          <button class="sub-btn" onclick="setGfsParam('tmp','Temperature')">Temp</button>
+          <button class="sub-btn" onclick="setGfsParam('hgt','Height')">Height</button>
+          <button class="sub-btn" onclick="setGfsParam('wnd','Wind')">Wind</button>
+          <button class="sub-btn" onclick="setGfsParam('rh','RH')">RH</button>
+        </div>
+        <div id="gfs-level-row" style="display:none;">
+          <div style="font-size:11px;color:#888;margin:6px 0 4px;">Pressure Level (hPa)</div>
+          <div class="sub-row">
+            <button class="sub-btn active" onclick="setGfsLevel(1000)">1000</button>
+            <button class="sub-btn" onclick="setGfsLevel(925)">925</button>
+            <button class="sub-btn" onclick="setGfsLevel(850)">850</button>
+            <button class="sub-btn" onclick="setGfsLevel(800)">800</button>
+            <button class="sub-btn" onclick="setGfsLevel(700)">700</button>
+            <button class="sub-btn" onclick="setGfsLevel(600)">600</button>
+            <button class="sub-btn" onclick="setGfsLevel(500)">500</button>
+            <button class="sub-btn" onclick="setGfsLevel(400)">400</button>
+            <button class="sub-btn" onclick="setGfsLevel(300)">300</button>
+            <button class="sub-btn" onclick="setGfsLevel(200)">200</button>
+            <button class="sub-btn" onclick="setGfsLevel(100)">100</button>
+          </div>
+        </div>
+        <button class="layer-btn" style="margin-top:8px;" onclick="openModel('gfs')">&#128065; View GFS Map</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ICON MODEL -->
+  <div class="section">
+    <div class="section-title" onclick="toggleSection('icon')">
+      &#127756; ICON Model <span>&#9660;</span>
+    </div>
+    <div class="section-content" id="sec-icon">
+      <div class="sub-selectors">
+        <div style="font-size:11px;color:#888;margin-bottom:4px;">Parameter</div>
+        <div class="sub-row" id="icon-param-row">
+          <button class="sub-btn active" onclick="setIconParam('mslp','SLP')">SLP</button>
+          <button class="sub-btn" onclick="setIconParam('tmp','Temperature')">Temp</button>
+          <button class="sub-btn" onclick="setIconParam('hgt','Height')">Height</button>
+          <button class="sub-btn" onclick="setIconParam('wnd','Wind')">Wind</button>
+          <button class="sub-btn" onclick="setIconParam('rh','RH')">RH</button>
+        </div>
+        <div id="icon-level-row" style="display:none;">
+          <div style="font-size:11px;color:#888;margin:6px 0 4px;">Pressure Level (hPa)</div>
+          <div class="sub-row">
+            <button class="sub-btn active" onclick="setIconLevel(1000)">1000</button>
+            <button class="sub-btn" onclick="setIconLevel(925)">925</button>
+            <button class="sub-btn" onclick="setIconLevel(850)">850</button>
+            <button class="sub-btn" onclick="setIconLevel(700)">700</button>
+            <button class="sub-btn" onclick="setIconLevel(600)">600</button>
+            <button class="sub-btn" onclick="setIconLevel(500)">500</button>
+            <button class="sub-btn" onclick="setIconLevel(400)">400</button>
+            <button class="sub-btn" onclick="setIconLevel(300)">300</button>
+            <button class="sub-btn" onclick="setIconLevel(200)">200</button>
+            <button class="sub-btn" onclick="setIconLevel(100)">100</button>
+          </div>
+        </div>
+        <button class="layer-btn" style="margin-top:8px;" onclick="openModel('icon')">&#128065; View ICON Map</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RADIOSONDES -->
+  <div class="section">
+    <div class="section-title" onclick="toggleSection('radio')">
+      &#127765; Radiosondes <span>&#9660;</span>
+    </div>
+    <div class="section-content" id="sec-radio">
+      <button class="layer-btn" onclick="openRadiosonde('bet_dagan')">Bet Dagan (Israel)</button>
+      <button class="layer-btn" onclick="openRadiosonde('cairo')">Cairo (Egypt)</button>
+      <button class="layer-btn" onclick="openRadiosonde('nicosia')">Nicosia (Cyprus)</button>
+      <button class="layer-btn" onclick="openRadiosonde('athens')">Athens (Greece)</button>
+      <button class="layer-btn" onclick="openRadiosonde('beirut')">Beirut (Lebanon)</button>
+      <div class="timestamp">Source: University of Wyoming</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- IMAGE VIEWER -->
+<div id="viewer">
+  <button id="close-viewer" onclick="closeViewer()">&#10005;</button>
+  <div id="viewer-title"></div>
+  <img id="viewer-img" src="" alt="Weather map" />
+  <div id="viewer-controls">
+    <button class="ctrl-btn" onclick="stepFrame(-1)">&#9664; Prev</button>
+    <span id="viewer-label">Frame 1 / 1</span>
+    <button class="ctrl-btn" onclick="stepFrame(1)">Next &#9654;</button>
+    <button class="ctrl-btn" id="play-btn" onclick="togglePlay()">&#9654; Play</button>
+  </div>
+</div>
+
+<script>
+// ─── MAP SETUP ───────────────────────────────────────────────
+const map = L.map('map', { center: [31.5, 35.0], zoom: 6 });
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; OpenStreetMap &copy; CARTO', maxZoom: 18
+}).addTo(map);
+
+// ─── RAINVIEWER RADAR ────────────────────────────────────────
+let radarLayer = null;
+let lightningLayer = null;
+
+async function loadRainViewer() {
+  try {
+    const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+    const data = await res.json();
+    const frames = data.radar.past.concat(data.radar.nowcast || []);
+    if (radarLayer) map.removeLayer(radarLayer);
+    const last = frames[frames.length - 1];
+    radarLayer = L.tileLayer(
+      `https://tilecache.rainviewer.com${last.path}/256/{z}/{x}/{y}/2/1_1.png`,
+      { opacity: 0.7, attribution: 'RainViewer' }
+    ).addTo(map);
+  } catch(e) { console.error('Radar error', e); }
+}
+
+function showRadar() {
+  setActiveLayerBtn(0);
+  loadRainViewer();
+  if (lightningLayer) { map.removeLayer(lightningLayer); lightningLayer = null; }
+}
+
+function showLightning() {
+  setActiveLayerBtn(1);
+  if (radarLayer) { map.removeLayer(radarLayer); radarLayer = null; }
+  lightningLayer = L.tileLayer(
+    'https://tiles.blitzortung.org/1/tiles/{z}/{x}/{y}.png',
+    { opacity: 0.8, attribution: 'Blitzortung' }
+  ).addTo(map);
+}
+
+function showBoth() {
+  setActiveLayerBtn(2);
+  loadRainViewer();
+  lightningLayer = L.tileLayer(
+    'https://tiles.blitzortung.org/1/tiles/{z}/{x}/{y}.png',
+    { opacity: 0.8 }
+  ).addTo(map);
+}
+
+function setActiveLayerBtn(idx) {
+  const btns = document.querySelectorAll('#sec-radar .layer-btn');
+  btns.forEach((b,i) => b.classList.toggle('active', i===idx));
+}
+
+loadRainViewer();
+
+// ─── PANEL TOGGLE ────────────────────────────────────────────
+function togglePanel() {
+  const panel = document.getElementById('side-panel');
+  const btn = document.getElementById('panel-toggle');
+  panel.classList.toggle('open');
+  btn.classList.toggle('open');
+}
+
+function toggleSection(id) {
+  const el = document.getElementById('sec-' + id);
+  el.classList.toggle('open');
+}
+
+// ─── GFS STATE ───────────────────────────────────────────────
+let gfsParam = 'mslp';
+let gfsParamName = 'SLP';
+let gfsLevel = 1000;
+
+function setGfsParam(param, name) {
+  gfsParam = param; gfsParamName = name;
+  document.querySelectorAll('#gfs-param-row .sub-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+  document.getElementById('gfs-level-row').style.display = (param === 'mslp') ? 'none' : 'block';
+}
+
+function setGfsLevel(lvl) {
+  gfsLevel = lvl;
+  document.querySelectorAll('#sec-gfs .sub-row:last-child .sub-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+}
+
+// ─── ICON STATE ──────────────────────────────────────────────
+let iconParam = 'mslp';
+let iconParamName = 'SLP';
+let iconLevel = 1000;
+
+function setIconParam(param, name) {
+  iconParam = param; iconParamName = name;
+  document.querySelectorAll('#icon-param-row .sub-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+  document.getElementById('icon-level-row').style.display = (param === 'mslp') ? 'none' : 'block';
+}
+
+function setIconLevel(lvl) {
+  iconLevel = lvl;
+  document.querySelectorAll('#sec-icon .sub-row:last-child .sub-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+}
+
+// ─── TROPICALTIDBITS URL BUILDER ─────────────────────────────
+function buildTropicalUrl(model, param, level) {
+  const base = 'https://www.tropicaltidbits.com/analysis/models/';
+  const region = 'me'; // Middle East
+  const now = new Date();
+  const cycle = now.getUTCHours() < 6 ? '00' : now.getUTCHours() < 12 ? '06' : now.getUTCHours() < 18 ? '12' : '18';
+  const dateStr = now.toISOString().slice(0,10).replace(/-/g,'');
+
+  if (param === 'mslp') {
+    return `${base}${model}/${dateStr}${cycle}_mslp_pcpn_${region}.png`;
+  }
+  return `${base}${model}/${dateStr}${cycle}_${param}${level}_${region}.png`;
+}
+
+// Build multiple forecast frames (f000 to f120 every 6h)
+function buildFrameUrls(model, param, level) {
+  const frames = [];
+  const base = 'https://www.tropicaltidbits.com/analysis/models/';
+  const region = 'me';
+  const now = new Date();
+  const cycle = now.getUTCHours() < 6 ? '00' : now.getUTCHours() < 12 ? '06' : now.getUTCHours() < 18 ? '12' : '18';
+  const dateStr = now.toISOString().slice(0,10).replace(/-/g,'');
+
+  for (let f = 0; f <= 120; f += 6) {
+    const fStr = String(f).padStart(3,'0');
+    let url;
+    if (param === 'mslp') {
+      url = `${base}${model}/${dateStr}${cycle}_mslp_pcpn_${region}_f${fStr}.png`;
+    } else {
+      url = `${base}${model}/${dateStr}${cycle}_${param}${level}_${region}_f${fStr}.png`;
+    }
+    frames.push({ url, label: `+${f}h` });
+  }
+  return frames;
+}
+
+// ─── OPEN MODEL VIEWER ───────────────────────────────────────
+function openModel(modelName) {
+  const param = modelName === 'gfs' ? gfsParam : iconParam;
+  const level = modelName === 'gfs' ? gfsLevel : iconLevel;
+  const paramName = modelName === 'gfs' ? gfsParamName : iconParamName;
+  const levelStr = param === 'mslp' ? '' : ` @ ${level}hPa`;
+  const title = `${modelName.toUpperCase()} — ${paramName}${levelStr}`;
+  const frames = buildFrameUrls(modelName, param, level);
+  openViewer(frames, title);
+}
+
+// ─── SATELLITE VIEWER ────────────────────────────────────────
+const satSources = {
+  flc:  { name: 'FLC – Fog & Low Clouds', url: 'https://eumetview.eumetsat.int/geoserver/ows?service=WMS&version=1.3.0&request=GetMap&layers=msg_fes:rgb_fog&styles=&bbox=-10,20,60,60&width=800&height=600&crs=CRS:84&format=image/png' },
+  hrv:  { name: 'HRV – Visible Light',    url: 'https://eumetview.eumetsat.int/geoserver/ows?service=WMS&version=1.3.0&request=GetMap&layers=msg_fes:rgb_eview&styles=&bbox=-10,20,60,60&width=800&height=600&crs=CRS:84&format=image/png' },
+  ir:   { name: 'IR – Infrared',          url: 'https://eumetview.eumetsat.int/geoserver/ows?service=WMS&version=1.3.0&request=GetMap&layers=msg_fes:ir_108&styles=&bbox=-10,20,60,60&width=800&height=600&crs=CRS:84&format=image/png' },
+  dust: { name: 'Dust RGB',               url: 'https://eumetview.eumetsat.int/geoserver/ows?service=WMS&version=1.3.0&request=GetMap&layers=msg_fes:rgb_dust&styles=&bbox=-10,20,60,60&width=800&height=600&crs=CRS:84&format=image/png' },
+};
+
+function openSat(type) {
+  const s = satSources[type];
+  openViewer([{ url: s.url, label: 'Latest' }], s.name);
+}
+
+// ─── RADIOSONDES ─────────────────────────────────────────────
+const radiosondes = {
+  bet_dagan: { name: 'Bet Dagan (40179)', wmo: '40179' },
+  cairo:     { name: 'Cairo (62366)',     wmo: '62366' },
+  nicosia:   { name: 'Nicosia (17607)',   wmo: '17607' },
+  athens:    { name: 'Athens (16716)',    wmo: '16716' },
+  beirut:    { name: 'Beirut (40100)',    wmo: '40100' },
+};
+
+function openRadiosonde(key) {
+  const r = radiosondes[key];
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const month = String(now.getUTCMonth()+1).padStart(2,'0');
+  const day = String(now.getUTCDate()).padStart(2,'0');
+  const hour = now.getUTCHours() < 12 ? '00' : '12';
+  const url = `https://weather.uwyo.edu/cgi-bin/bufrraob.py?src=bufr&datetime=${year}-${month}-${day}+${hour}%3A00%3A00&id=${r.wmo}&type=GIF:SKEWT`;
+  window.open(url, '_blank');
+}
+
+// ─── VIEWER ENGINE ───────────────────────────────────────────
+let viewerFrames = [];
+let currentFrame = 0;
+let playing = false;
+let playInterval = null;
+
+function openViewer(frames, title) {
+  viewerFrames = frames;
+  currentFrame = 0;
+  document.getElementById('viewer-title').textContent = title;
+  document.getElementById('viewer').classList.add('visible');
+  showFrame(0);
+}
+
+function closeViewer() {
+  document.getElementById('viewer').classList.remove('visible');
+  stopPlay();
+}
+
+function showFrame(idx) {
+  if (idx < 0) idx = viewerFrames.length - 1;
+  if (idx >= viewerFrames.length) idx = 0;
+  currentFrame = idx;
+  const frame = viewerFrames[idx];
+  const img = document.getElementById('viewer-img');
+  document.getElementById('loading-bar').style.display = 'block';
+  img.onload = () => { document.getElementById('loading-bar').style.display = 'none'; };
+  img.onerror = () => { document.getElementById('loading-bar').style.display = 'none'; img.alt = 'Image not available'; };
+  img.src = frame.url;
+  document.getElementById('viewer-label').textContent = `${frame.label}  (${idx+1}/${viewerFrames.length})`;
+}
+
+function stepFrame(dir) { showFrame(currentFrame + dir); }
+
+function togglePlay() {
+  if (playing) { stopPlay(); }
+  else {
+    playing = true;
+    document.getElementById('play-btn').textContent = '⏸ Pause';
+    playInterval = setInterval(() => stepFrame(1), 700);
+  }
+}
+
+function stopPlay() {
+  playing = false;
+  document.getElementById('play-btn').textContent = '▶ Play';
+  clearInterval(playInterval);
+}
+
+document.addEventListener('keydown', e => {
+  if (!document.getElementById('viewer').classList.contains('visible')) return;
+  if (e.key === 'ArrowRight') stepFrame(1);
+  if (e.key === 'ArrowLeft') stepFrame(-1);
+  if (e.key === 'Escape') closeViewer();
+});
+</script>
+</body>
+</html>
